@@ -1,6 +1,6 @@
+import altair as alt
 import numpy as np
 import pandas as pd
-import plotly.express as px
 import streamlit as st
 
 
@@ -236,31 +236,42 @@ with tab2:
 with tab3:
     g1, g2 = st.columns(2)
     with g1:
-        fig_pie = px.pie(
-            df,
-            names="Kategori_Kinerja",
-            title="Proporsi Kategori Kinerja Karyawan",
-            color="Kategori_Kinerja",
-            color_discrete_map={
-                "Sangat Baik": "#2ecc71",
-                "Baik": "#3498db",
-                "Cukup": "#f1c40f",
-                "Kurang": "#e74c3c",
-            },
+        kat_counts = df["Kategori_Kinerja"].value_counts().reset_index()
+        kat_counts.columns = ["Kategori_Kinerja", "Jumlah"]
+        fig_pie = (
+            alt.Chart(kat_counts)
+            .mark_arc()
+            .encode(
+                theta=alt.Theta(field="Jumlah", type="quantitative"),
+                color=alt.Color(
+                    field="Kategori_Kinerja",
+                    type="nominal",
+                    scale=alt.Scale(
+                        domain=["Sangat Baik", "Baik", "Cukup", "Kurang"],
+                        range=["#2ecc71", "#3498db", "#f1c40f", "#e74c3c"],
+                    ),
+                    legend=alt.Legend(title="Kategori Kinerja"),
+                ),
+                tooltip=["Kategori_Kinerja", "Jumlah"],
+            )
+            .properties(title="Proporsi Kategori Kinerja Karyawan")
         )
-        st.plotly_chart(fig_pie, use_container_width=True)
+        st.altair_chart(fig_pie, use_container_width=True)
+
     with g2:
         avg_dept = (
             df.groupby("Department", as_index=False)["Skor_Sugeno"]
             .mean()
-            .sort_values("Skor_Sugeno", ascending=True)
+            .round(2)
         )
-        fig_bar = px.bar(
-            avg_dept,
-            x="Skor_Sugeno",
-            y="Department",
-            orientation="h",
-            title="Rata-rata Skor Fuzzy Sugeno per Departemen",
-            text_auto=".2f",
+        fig_bar = (
+            alt.Chart(avg_dept)
+            .mark_bar()
+            .encode(
+                x=alt.X("Skor_Sugeno:Q", title="Rata-rata Skor Sugeno"),
+                y=alt.Y("Department:N", sort="-x", title="Departemen"),
+                tooltip=["Department", "Skor_Sugeno"],
+            )
+            .properties(title="Rata-rata Skor Fuzzy Sugeno per Departemen")
         )
-        st.plotly_chart(fig_bar, use_container_width=True)
+        st.altair_chart(fig_bar, use_container_width=True)
