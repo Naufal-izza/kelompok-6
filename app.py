@@ -221,40 +221,109 @@ with tab2:
         f"**Hasil Akhir Defuzzifikasi (Z):** `{skor_sim}` — Kategori: **{kat_sim}**"
     )
 
-    st.markdown("#### 1. Derajat Keanggotaan (Fuzzifikasi)")
-    df_mu = pd.DataFrame(
-        [mu_k, mu_p, mu_t],
-        index=["Kedisiplinan (K)", "Produktivitas (P)", "Tanggung Jawab (T)"],
-    )
-    st.table(df_mu.style.format("{:.3f}"))
+    # Diagram Kurva Fungsi Keanggotaan Segitiga + Posisi Input
+    st.markdown("#### 1. Visualisasi Kurva Fungsi Keanggotaan (Triangular MF)")
+    x_vals = np.linspace(0, 100, 201)
+    mf_rows = []
+    for x in x_vals:
+        mf_rows.append({"Nilai": x, "Himpunan": "Rendah", "Derajat": trimf(x, 0, 40, 60)})
+        mf_rows.append({"Nilai": x, "Himpunan": "Sedang", "Derajat": trimf(x, 50, 70, 85)})
+        mf_rows.append({"Nilai": x, "Himpunan": "Tinggi", "Derajat": trimf(x, 75, 90, 100)})
+    df_mf_curve = pd.DataFrame(mf_rows)
 
-    st.markdown("#### 2. Aturan yang Aktif (Rule Evaluation)")
+    df_markers = pd.DataFrame([
+        {"Nilai": in_k, "Kriteria": f"Kedisiplinan ({in_k})"},
+        {"Nilai": in_p, "Kriteria": f"Produktivitas ({in_p})"},
+        {"Nilai": in_t, "Kriteria": f"Tanggung Jawab ({in_t})"},
+    ])
+
+    base_curve = (
+        alt.Chart(df_mf_curve)
+        .mark_line(strokeWidth=2.5)
+        .encode(
+            x=alt.X("Nilai:Q", title="Skor Kriteria (0 - 100)"),
+            y=alt.Y("Derajat:Q", title="Derajat Keanggotaan (μ)", scale=alt.Scale(domain=[0, 1.05])),
+            color=alt.Color(
+                "Himpunan:N",
+                scale=alt.Scale(
+                    domain=["Rendah", "Sedang", "Tinggi"],
+                    range=["#e74c3c", "#f39c12", "#2ecc71"],
+                ),
+                legend=alt.Legend(title="Himpunan Fuzzy"),
+            ),
+        )
+    )
+
+    input_lines = (
+        alt.Chart(df_markers)
+        .mark_rule(strokeDash=[6, 4], strokeWidth=2)
+        .encode(
+            x="Nilai:Q",
+            color=alt.Color("Kriteria:N", legend=alt.Legend(title="Input Aktif")),
+            tooltip=["Kriteria", "Nilai"],
+        )
+    )
+
+    st.altair_chart(
+        (base_curve + input_lines).properties(height=300),
+        use_container_width=True,
+    )
+
+    col_t1, col_t2 = st.columns([1, 1.3])
+    with col_t1:
+        st.markdown("#### 2. Derajat Keanggotaan (Fuzzifikasi)")
+        df_mu = pd.DataFrame(
+            [mu_k, mu_p, mu_t],
+            index=["Kedisiplinan (K)", "Produktivitas (P)", "Tanggung Jawab (T)"],
+        )
+        st.table(df_mu.style.format("{:.3f}"))
+
+    with col_t2:
+        st.markdown("#### 3. Kontribusi Aturan Aktif (α × z)")
+        if rules_sim:
+            df_rules_sim = pd.DataFrame(rules_sim)
+            fig_rules = (
+                alt.Chart(df_rules_sim)
+                .mark_bar(color="#3498db")
+                .encode(
+                    x=alt.X("α * z:Q", title="Nilai Terbobot (α × z)"),
+                    y=alt.Y("Aturan:N", sort="-x", title="Aturan Aktif"),
+                    tooltip=["Aturan", "Alpha (α)", "Output (z)", "α * z"],
+                )
+                .properties(height=220)
+            )
+            st.altair_chart(fig_rules, use_container_width=True)
+
+    st.markdown("#### 4. Detail Tabel Rule Evaluation")
     if rules_sim:
         st.dataframe(pd.DataFrame(rules_sim), use_container_width=True)
 
 # --- TAB 3: VISUALISASI ---
 with tab3:
+    warna_kategori = alt.Scale(
+        domain=["Sangat Baik", "Baik", "Cukup", "Kurang"],
+        range=["#2ecc71", "#3498db", "#f1c40f", "#e74c3c"],
+    )
+
+    # BARIS 1: Donut Chart & Bar Chart Departemen
     g1, g2 = st.columns(2)
     with g1:
         kat_counts = df["Kategori_Kinerja"].value_counts().reset_index()
         kat_counts.columns = ["Kategori_Kinerja", "Jumlah"]
         fig_pie = (
             alt.Chart(kat_counts)
-            .mark_arc()
+            .mark_arc(innerRadius=55)
             .encode(
                 theta=alt.Theta(field="Jumlah", type="quantitative"),
                 color=alt.Color(
                     field="Kategori_Kinerja",
                     type="nominal",
-                    scale=alt.Scale(
-                        domain=["Sangat Baik", "Baik", "Cukup", "Kurang"],
-                        range=["#2ecc71", "#3498db", "#f1c40f", "#e74c3c"],
-                    ),
+                    scale=warna_kategori,
                     legend=alt.Legend(title="Kategori Kinerja"),
                 ),
                 tooltip=["Kategori_Kinerja", "Jumlah"],
             )
-            .properties(title="Proporsi Kategori Kinerja Karyawan")
+            .properties(title="1. Proporsi Kategori Kinerja Karyawan", height=320)
         )
         st.altair_chart(fig_pie, use_container_width=True)
 
@@ -266,12 +335,115 @@ with tab3:
         )
         fig_bar = (
             alt.Chart(avg_dept)
-            .mark_bar()
+            .mark_bar(color="#2980b9")
             .encode(
                 x=alt.X("Skor_Sugeno:Q", title="Rata-rata Skor Sugeno"),
                 y=alt.Y("Department:N", sort="-x", title="Departemen"),
                 tooltip=["Department", "Skor_Sugeno"],
             )
-            .properties(title="Rata-rata Skor Fuzzy Sugeno per Departemen")
+            .properties(title="2. Rata-rata Skor Fuzzy Sugeno per Departemen", height=320)
         )
         st.altair_chart(fig_bar, use_container_width=True)
+
+    st.divider()
+
+    # BARIS 2: Stacked Bar Kategori per Departemen & Histogram Distribusi Skor
+    g3, g4 = st.columns(2)
+    with g3:
+        fig_stacked = (
+            alt.Chart(df)
+            .mark_bar()
+            .encode(
+                x=alt.X("count():Q", title="Jumlah Karyawan"),
+                y=alt.Y("Department:N", sort="-x", title="Departemen"),
+                color=alt.Color(
+                    "Kategori_Kinerja:N",
+                    scale=warna_kategori,
+                    legend=alt.Legend(title="Kategori"),
+                ),
+                tooltip=["Department", "Kategori_Kinerja", "count()"],
+            )
+            .properties(title="3. Komposisi Kategori Kinerja per Departemen", height=320)
+        )
+        st.altair_chart(fig_stacked, use_container_width=True)
+
+    with g4:
+        fig_hist = (
+            alt.Chart(df)
+            .mark_bar(color="#8e44ad")
+            .encode(
+                x=alt.X("Skor_Sugeno:Q", bin=alt.Bin(maxbins=15), title="Rentang Skor Sugeno"),
+                y=alt.Y("count():Q", title="Jumlah Karyawan"),
+                tooltip=[alt.Tooltip("Skor_Sugeno:Q", bin=True, title="Rentang Skor"), "count()"],
+            )
+            .properties(title="4. Histogram Sebaran Skor Sugeno Karyawan", height=320)
+        )
+        st.altair_chart(fig_hist, use_container_width=True)
+
+    st.divider()
+
+    # BARIS 3: Scatter Plot Kriteria & Heatmap Rata-rata Kriteria per Departemen
+    g5, g6 = st.columns(2)
+    with g5:
+        fig_scatter = (
+            alt.Chart(df)
+            .mark_circle(size=75, opacity=0.8)
+            .encode(
+                x=alt.X("Produktivitas:Q", title="Nilai Produktivitas (0-100)"),
+                y=alt.Y("Kedisiplinan:Q", title="Nilai Kedisiplinan (0-100)"),
+                color=alt.Color(
+                    "Kategori_Kinerja:N",
+                    scale=warna_kategori,
+                    legend=alt.Legend(title="Kategori"),
+                ),
+                tooltip=[
+                    "Employee_Name",
+                    "Department",
+                    "Kedisiplinan",
+                    "Produktivitas",
+                    "Tanggung_Jawab",
+                    "Skor_Sugeno",
+                    "Kategori_Kinerja",
+                ],
+            )
+            .interactive()
+            .properties(title="5. Sebaran Produktivitas vs Kedisiplinan Karyawan", height=340)
+        )
+        st.altair_chart(fig_scatter, use_container_width=True)
+
+    with g6:
+        dept_criteria = (
+            df.groupby("Department", as_index=False)[
+                ["Kedisiplinan", "Produktivitas", "Tanggung_Jawab", "Skor_Sugeno"]
+            ]
+            .mean()
+            .round(1)
+        )
+        dept_melted = dept_criteria.melt(
+            id_vars="Department", var_name="Aspek", value_name="Rata_Rata"
+        )
+
+        heatmap_base = alt.Chart(dept_melted).encode(
+            x=alt.X("Aspek:N", title="Aspek Penilaian"),
+            y=alt.Y("Department:N", title="Departemen"),
+        )
+        heatmap_rect = heatmap_base.mark_rect().encode(
+            color=alt.Color(
+                "Rata_Rata:Q",
+                scale=alt.Scale(scheme="blues"),
+                legend=alt.Legend(title="Skor"),
+            ),
+            tooltip=["Department", "Aspek", "Rata_Rata"],
+        )
+        heatmap_text = heatmap_base.mark_text(baseline="middle", fontWeight="bold").encode(
+            text="Rata_Rata:Q",
+            color=alt.condition(
+                alt.datum.Rata_Rata > 78, alt.value("white"), alt.value("black")
+            ),
+        )
+        st.altair_chart(
+            (heatmap_rect + heatmap_text).properties(
+                title="6. Heatmap Rata-rata Skor Kriteria per Departemen", height=340
+            ),
+            use_container_width=True,
+        )
